@@ -16,7 +16,7 @@
 	compatible = "linkfog,ala2", "rockchip,rk3568";
 
 	chosen: chosen {
-		bootargs = "earlycon=uart8250,mmio32,0xfe660000 console=ttyFIQ0 rw rootwait";
+		stdout-path = "serial2:1500000n8";
 	};
 
 	aliases {
@@ -41,7 +41,7 @@
 		interrupts = <GIC_SPI 252 IRQ_TYPE_LEVEL_LOW>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&uart2m0_xfer>;
-		status = "okay";
+		status = "disabled";
 	};
 
 	debug: debug@fd904000 {
@@ -96,6 +96,10 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&vcc5v0_otg_en>;
 		regulator-name = "vcc5v0_usb_otg";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
 		vin-supply = <&vcc5v0_sys>;
 	};
 
@@ -181,26 +185,91 @@
 		sys_led: sys {
 			gpios = <&gpio0 RK_PC0 GPIO_ACTIVE_HIGH>;
 			label = "green:sys";
+		linux,default-trigger = "heartbeat";
 		};
 	};
 
-	rtl8367s {
-		compatible = "realtek,rtl8367s", "realtek,rtl8367c", "realtek,rtl8367b";
-		cpu_port = <7>;
-		realtek,extif2 = <1 0 1 1 1 1 1 1 2>;
+	/* RTL8367S, controlled through bit-banged SMI on GPIO0_B5/B6. */
+	rtl8367s: ethernet-switch {
+		compatible = "realtek,rtl8365mb";
+		mdc-gpios = <&gpio0 RK_PB5 GPIO_ACTIVE_HIGH>;
+		mdio-gpios = <&gpio0 RK_PB6 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpio1 RK_PB1 GPIO_ACTIVE_LOW>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&gmac1_mdio_gpio>;
-		gpio-sck = <&gpio0 RK_PB5 GPIO_ACTIVE_HIGH>;
-		gpio-sda = <&gpio0 RK_PB6 GPIO_ACTIVE_HIGH>;
 
-		mdio-bus {
+		ports {
 			#address-cells = <1>;
 			#size-cells = <0>;
-			status = "okay";
 
-			rtl8367s_phy: ethernet-phy@29 {
-				reg = <29>;
+			port@0 {
+				reg = <0>;
+				label = "wan";
+				phy-handle = <&rtl8367s_phy0>;
+			};
+
+			port@1 {
+				reg = <1>;
+				label = "lan1";
+				phy-handle = <&rtl8367s_phy1>;
+			};
+
+			port@2 {
+				reg = <2>;
+				label = "lan2";
+				phy-handle = <&rtl8367s_phy2>;
+			};
+
+			port@3 {
+				reg = <3>;
+				label = "lan3";
+				phy-handle = <&rtl8367s_phy3>;
+			};
+
+			port@4 {
+				reg = <4>;
+				label = "lan4";
+				phy-handle = <&rtl8367s_phy4>;
+			};
+
+			port@7 {
+				reg = <7>;
+				ethernet = <&gmac1>;
 				phy-mode = "rgmii";
+				tx-internal-delay-ps = <2000>;
+				rx-internal-delay-ps = <0>;
+
+				fixed-link {
+					speed = <1000>;
+					full-duplex;
+					pause;
+				};
+			};
+		};
+
+		mdio {
+			compatible = "realtek,smi-mdio";
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			rtl8367s_phy0: ethernet-phy@0 {
+				reg = <0>;
+			};
+
+			rtl8367s_phy1: ethernet-phy@1 {
+				reg = <1>;
+			};
+
+			rtl8367s_phy2: ethernet-phy@2 {
+				reg = <2>;
+			};
+
+			rtl8367s_phy3: ethernet-phy@3 {
+				reg = <3>;
+			};
+
+			rtl8367s_phy4: ethernet-phy@4 {
+				reg = <4>;
 			};
 		};
 	};
@@ -226,10 +295,7 @@
 };
 
 &gmac1 {
-	snps,reset-gpio = <&gpio1 RK_PB1 GPIO_ACTIVE_LOW>;
-	snps,reset-active-low;
-	snps,reset-delays-us = <0 20000 100000>;
-
+	/* GPIO1_B1 is owned by the RTL8367S, not by the stmmac MDIO reset. */
 	phy-mode = "rgmii";
 	clock_in_out = "output";
 
@@ -271,6 +337,8 @@
 
 &pcie3x2 {
 	/* M.2 M-Key, PCIe 3.0 x2; pcie3x1 remains disabled. */
+	compatible = "rockchip,rk3568-pcie";
+	reg-names = "dbi", "apb", "config";
 	num-lanes = <2>;
 	reset-gpios = <&gpio2 RK_PD6 GPIO_ACTIVE_HIGH>;
 	vpcie3v3-supply = <&vcc3v3_pcie>;
@@ -304,11 +372,11 @@
 &hdmi {
 	avdd-0v9-supply = <&vdda0v9_image>;
 	avdd-1v8-supply = <&vcca1v8_pmu>;
-	status = "okay";
+	status = "disabled";
 };
 
 &hdmi_in_vp0 {
-	status = "okay";
+	status = "disabled";
 };
 
 &hdmi_in_vp1 {
@@ -316,11 +384,11 @@
 };
 
 &hdmi_sound {
-	status = "okay";
+	status = "disabled";
 };
 
 &route_hdmi {
-	status = "okay";
+	status = "disabled";
 	connect = <&vp0_out_hdmi>;
 };
 
@@ -675,6 +743,8 @@
 };
 
 &rknpu {
+	reg = <0x0 0xfde40000 0x0 0xb000>;
+	interrupt-names = "npu_irq";
 	rknpu-supply = <&vdd_npu>;
 	status = "okay";
 };
@@ -743,7 +813,7 @@
 };
 
 &usbdrd_dwc3 {
-	extcon = <&usb2phy0>;
+	dr_mode = "host";
 	status = "okay";
 };
 
@@ -784,14 +854,14 @@
 };
 
 &vop {
-	status = "okay";
+	status = "disabled";
 	assigned-clocks = <&cru DCLK_VOP0>, <&cru DCLK_VOP1>;
 	assigned-clock-parents = <&pmucru PLL_HPLL>, <&cru PLL_VPLL>;
 	support-multi-area;
 };
 
 &vop_mmu {
-	status = "okay";
+	status = "disabled";
 };
 
 &reserved_memory {
@@ -872,4 +942,8 @@
 				<0 RK_PB6 RK_FUNC_GPIO &pcfg_pull_none>;
 		};
 	};
+};
+
+&uart2 {
+	status = "okay";
 };
